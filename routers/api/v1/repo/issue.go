@@ -368,6 +368,16 @@ func ListIssues(ctx *context.APIContext) {
 	//   in: query
 	//   description: Only show items in which the given user was mentioned
 	//   type: string
+	// - name: review_requested
+	//   in: query
+	//   description: Filter pull requests where the authenticated user's review was requested
+	//   type: boolean
+	//   default: false
+	// - name: reviewed
+	//   in: query
+	//   description: Filter pull requests reviewed by the authenticated user
+	//   type: boolean
+	//   default: false
 	// - name: page
 	//   in: query
 	//   description: page number of results to return (1-based)
@@ -514,6 +524,16 @@ func ListIssues(ctx *context.APIContext) {
 	}
 	if mentionedByID > 0 {
 		searchOpt.MentionID = optional.Some(mentionedByID)
+	}
+
+	if ctx.IsSigned {
+		ctxUserID := ctx.Doer.ID
+		if ctx.FormBool("review_requested") {
+			searchOpt.ReviewRequestedID = optional.Some(ctxUserID)
+		}
+		if ctx.FormBool("reviewed") {
+			searchOpt.ReviewedID = optional.Some(ctxUserID)
+		}
 	}
 
 	ids, total, err := issue_indexer.SearchIssues(ctx, searchOpt)

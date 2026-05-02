@@ -24,12 +24,14 @@ import (
 // PullRequestsOptions holds the options for PRs
 type PullRequestsOptions struct {
 	db.ListOptions
-	State       string
-	SortType    string
-	Labels      []int64
-	MilestoneID int64
-	PosterID    int64
-	BaseBranch  string
+	State             string
+	SortType          string
+	Labels            []int64
+	MilestoneID       int64
+	PosterID          int64
+	BaseBranch        string
+	ReviewRequestedID int64
+	ReviewedID        int64
 }
 
 func listPullRequestStatement(ctx context.Context, baseRepoID int64, opts *PullRequestsOptions) *xorm.Session {
@@ -56,6 +58,58 @@ func listPullRequestStatement(ctx context.Context, baseRepoID int64, opts *PullR
 
 	if opts.PosterID > 0 {
 		sess.And("issue.poster_id=?", opts.PosterID)
+	}
+
+	if opts.ReviewRequestedID > 0 {
+		existInTeamQuery := builder.Select("team_user.team_id").
+			From("team_user").
+			Where(builder.Eq{"team_user.uid": opts.ReviewRequestedID})
+
+		maxReview := builder.Select("MAX(r.id)").
+			From("review as r").
+			Where(builder.In("r.type", []ReviewType{ReviewTypeApprove, ReviewTypeReject, ReviewTypeRequest})).
+			GroupBy("r.issue_id, r.reviewer_id, r.reviewer_team_id")
+
+		subQuery := builder.Select("review.issue_id").
+			From("review").
+			Where(builder.And(
+				builder.Eq{"review.type": ReviewTypeRequest},
+				builder.Or(
+					builder.Eq{"review.reviewer_id": opts.ReviewRequestedID},
+					builder.In("review.reviewer_team_id", existInTeamQuery),
+				),
+				builder.In("review.id", maxReview),
+			))
+		sess.And("issue.poster_id <> ?", opts.ReviewRequestedID).
+			And(builder.In("issue.id", subQuery))
+	}
+
+	if opts.ReviewedID > 0 {
+		notPoster := builder.Neq{"issue.poster_id": opts.ReviewedID}
+		reviewed := builder.In("issue.id", builder.
+			Select("issue_id").
+			From("review").
+			Where(builder.And(
+				builder.Neq{"type": ReviewTypeRequest},
+				builder.Or(
+					builder.Eq{"reviewer_id": opts.ReviewedID},
+					builder.In("reviewer_team_id", builder.
+						Select("team_id").
+						From("team_user").
+						Where(builder.Eq{"uid": opts.ReviewedID}),
+					),
+				),
+			)),
+		)
+		commented := builder.In("issue.id", builder.
+			Select("issue_id").
+			From("comment").
+			Where(builder.And(
+				builder.Eq{"poster_id": opts.ReviewedID},
+				builder.In("type", CommentTypeComment, CommentTypeCode, CommentTypeReview),
+			)),
+		)
+		sess.And(notPoster, builder.Or(reviewed, commented))
 	}
 
 	return sess

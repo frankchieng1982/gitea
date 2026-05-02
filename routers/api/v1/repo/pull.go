@@ -97,6 +97,14 @@ func ListPullRequests(ctx *context.APIContext) {
 	//   in: query
 	//   description: Filter by pull request author
 	//   type: string
+	// - name: review_requested
+	//   in: query
+	//   description: Filter pull requests where a review from the current user is requested
+	//   type: boolean
+	// - name: reviewed
+	//   in: query
+	//   description: Filter pull requests that the current user has reviewed
+	//   type: boolean
 	// - name: page
 	//   in: query
 	//   description: Page number of results to return (1-based)
@@ -134,15 +142,28 @@ func ListPullRequests(ctx *context.APIContext) {
 		}
 		posterID = poster.ID
 	}
+
+	var reviewRequestedID, reviewedID int64
+	if ctx.IsSigned {
+		if ctx.FormBool("review_requested") {
+			reviewRequestedID = ctx.Doer.ID
+		}
+		if ctx.FormBool("reviewed") {
+			reviewedID = ctx.Doer.ID
+		}
+	}
+
 	listOptions := utils.GetListOptions(ctx)
 	prs, maxResults, err := issues_model.PullRequests(ctx, ctx.Repo.Repository.ID, &issues_model.PullRequestsOptions{
-		ListOptions: listOptions,
-		State:       ctx.FormTrim("state"),
-		SortType:    ctx.FormTrim("sort"),
-		Labels:      labelIDs,
-		MilestoneID: ctx.FormInt64("milestone"),
-		PosterID:    posterID,
-		BaseBranch:  ctx.FormTrim("base_branch"),
+		ListOptions:       listOptions,
+		State:             ctx.FormTrim("state"),
+		SortType:          ctx.FormTrim("sort"),
+		Labels:            labelIDs,
+		MilestoneID:       ctx.FormInt64("milestone"),
+		PosterID:          posterID,
+		BaseBranch:        ctx.FormTrim("base_branch"),
+		ReviewRequestedID: reviewRequestedID,
+		ReviewedID:        reviewedID,
 	})
 	if err != nil {
 		ctx.APIErrorInternal(err)
