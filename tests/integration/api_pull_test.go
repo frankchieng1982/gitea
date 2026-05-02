@@ -144,6 +144,72 @@ func TestAPIViewPulls(t *testing.T) {
 	}
 }
 
+func TestAPIViewPullsReviewFilters(t *testing.T) {
+	defer tests.PrepareTestEnv(t)()
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	owner := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: repo.OwnerID})
+
+	user5 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
+	session5 := loginUser(t, user5.Name)
+	token5 := getTokenForLoggedInUser(t, session5, auth_model.AccessTokenScopeReadRepository)
+
+	t.Run("review_requested", func(t *testing.T) {
+		defer tests.PrintCurrentTest(t)()
+		req := NewRequestf(t, "GET", "/api/v1/repos/%s/%s/pulls?state=all&review_requested=true", owner.Name, repo.Name).
+			AddTokenAuth(token5)
+		resp := session5.MakeRequest(t, req, http.StatusOK)
+
+		pulls := DecodeJSON(t, resp, []*api.PullRequest{})
+		if assert.Len(t, pulls, 1) {
+			assert.EqualValues(t, 3, pulls[0].Index)
+			assert.EqualValues(t, 2, pulls[0].ID)
+		}
+	})
+
+	t.Run("reviewed", func(t *testing.T) {
+		defer tests.PrintCurrentTest(t)()
+		req := NewRequestf(t, "GET", "/api/v1/repos/%s/%s/pulls?state=all&reviewed=true", owner.Name, repo.Name).
+			AddTokenAuth(token5)
+		resp := session5.MakeRequest(t, req, http.StatusOK)
+
+		pulls := DecodeJSON(t, resp, []*api.PullRequest{})
+		if assert.Len(t, pulls, 2) {
+			pullIDs := make([]int64, len(pulls))
+			for i, pull := range pulls {
+				pullIDs[i] = pull.ID
+			}
+			assert.Contains(t, pullIDs, int64(2))
+			assert.Contains(t, pullIDs, int64(5))
+		}
+	})
+
+	t.Run("review_requested_with_pagination", func(t *testing.T) {
+		defer tests.PrintCurrentTest(t)()
+		req := NewRequestf(t, "GET", "/api/v1/repos/%s/%s/pulls?state=all&review_requested=true&page=1&limit=10", owner.Name, repo.Name).
+			AddTokenAuth(token5)
+		resp := session5.MakeRequest(t, req, http.StatusOK)
+
+		pulls := DecodeJSON(t, resp, []*api.PullRequest{})
+		assert.Len(t, pulls, 1)
+
+		totalCount := resp.Header().Get("X-Total-Count")
+		assert.Equal(t, "1", totalCount)
+	})
+
+	t.Run("reviewed_with_pagination", func(t *testing.T) {
+		defer tests.PrintCurrentTest(t)()
+		req := NewRequestf(t, "GET", "/api/v1/repos/%s/%s/pulls?state=all&reviewed=true&page=1&limit=10", owner.Name, repo.Name).
+			AddTokenAuth(token5)
+		resp := session5.MakeRequest(t, req, http.StatusOK)
+
+		pulls := DecodeJSON(t, resp, []*api.PullRequest{})
+		assert.Len(t, pulls, 2)
+
+		totalCount := resp.Header().Get("X-Total-Count")
+		assert.Equal(t, "2", totalCount)
+	})
+}
+
 func TestAPIViewPullsByBaseHead(t *testing.T) {
 	defer tests.PrepareTestEnv(t)()
 	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})

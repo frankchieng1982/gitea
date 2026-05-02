@@ -83,6 +83,29 @@ func testAPIListIssues(t *testing.T) {
 	if assert.Len(t, apiIssues, 1) {
 		assert.EqualValues(t, 1, apiIssues[0].ID)
 	}
+
+	user5 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
+	session5 := loginUser(t, user5.Name)
+	token5 := getTokenForLoggedInUser(t, session5, auth_model.AccessTokenScopeReadIssue)
+
+	link.RawQuery = url.Values{"token": {token5}, "state": {"all"}, "type": {"pulls"}, "review_requested": {"true"}}.Encode()
+	resp = MakeRequest(t, NewRequest(t, "GET", link.String()), http.StatusOK)
+	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
+	if assert.Len(t, apiIssues, 1) {
+		assert.EqualValues(t, 3, apiIssues[0].ID)
+	}
+
+	link.RawQuery = url.Values{"token": {token5}, "state": {"all"}, "type": {"pulls"}, "reviewed": {"true"}}.Encode()
+	resp = MakeRequest(t, NewRequest(t, "GET", link.String()), http.StatusOK)
+	apiIssues = DecodeJSON(t, resp, []*api.Issue{})
+	if assert.Len(t, apiIssues, 2) {
+		issueIDs := make([]int64, len(apiIssues))
+		for i, issue := range apiIssues {
+			issueIDs[i] = issue.ID
+		}
+		assert.Contains(t, issueIDs, int64(3))
+		assert.Contains(t, issueIDs, int64(11))
+	}
 }
 
 func testAPIListIssuesPublicOnly(t *testing.T) {
